@@ -23,7 +23,7 @@ const ICONS = {
 function icon(name, size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
 }
-function compressImageToBase64(file, maxDim = 320, quality = 0.72) {
+function compressImageToBase64(file, maxDim = 800, quality = 0.86) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -382,8 +382,9 @@ function openStudentModal(id) {
   if (siswaClasses.length === 0) { showToast("Buat kelas untuk siswa dulu sebelum menambah siswa.", "err"); goTo("kelas"); return; }
   pendingFoto = undefined;
   pendingFotoPosisi = (s && s.foto_posisi) || "center";
+  pendingFotoZoom = (s && s.foto_zoom) || 100;
   const opts = siswaClasses.map(c => `<option value="${c.id}" ${s && s.kelas_id === c.id ? 'selected' : ''}>${esc(c.nama)}</option>`).join("");
-  const previewHtml = s && s.foto ? `<img src="${s.foto}" alt="" style="object-position:${posisiCss(pendingFotoPosisi)};">` : initials(s ? s.nama : "?");
+  const previewHtml = s && s.foto ? `<img src="${s.foto}" alt="" style="${fotoStyle(pendingFotoPosisi, pendingFotoZoom)}">` : initials(s ? s.nama : "?");
   openModal(`
     <h3>${s ? "Edit Siswa" : "Tambah Siswa"}</h3>
     <div class="field" style="text-align:center;">
@@ -391,6 +392,7 @@ function openStudentModal(id) {
       <label style="text-align:center;">Foto (opsional)</label>
       <input id="fFoto" type="file" accept="image/*" onchange="handleFotoSelect(event)">
       ${posisiPickerHtml("fFotoPreview", pendingFotoPosisi, "student")}
+      ${zoomPickerHtml("fFotoPreview", pendingFotoZoom, "student")}
     </div>
     <div class="field"><label>Nama lengkap</label><input id="fNama" value="${esc(s ? s.nama : '')}" placeholder="Nama siswa"></div>
     <div class="field"><label>Kelas</label><select id="fKelas">${opts}</select></div>
@@ -411,12 +413,19 @@ function openStudentModal(id) {
       <button class="btn btn-primary" onclick="simpanSiswa('${s ? s.id : ''}')">Simpan</button>
     </div>`);
 }
-/* ---- Posisi crop foto (atas/tengah/bawah) — dipakai siswa & pengurus ---- */
+/* ---- Posisi & zoom crop foto — dipakai siswa & pengurus ---- */
 function posisiCss(pos) { return pos === "top" ? "center top" : pos === "bottom" ? "center bottom" : "center center"; }
+function fotoStyle(pos, zoom) { return `object-position:${posisiCss(pos)};transform:scale(${(zoom || 100) / 100});transform-origin:center;`; }
 function posisiPickerHtml(previewId, current, ns) {
   const opts = [["top", "Atas"], ["center", "Tengah"], ["bottom", "Bawah"]];
   return `<div class="posisi-picker" id="posisiPicker_${ns}">
     ${opts.map(([v, l]) => `<button type="button" class="posisi-btn ${current === v ? 'active' : ''}" data-v="${v}" onclick="setFotoPosisi('${ns}','${previewId}','${v}')">${l}</button>`).join("")}
+  </div>`;
+}
+function zoomPickerHtml(previewId, current, ns) {
+  const opts = [[100, "Pas"], [120, "Sedang"], [145, "Dekat"]];
+  return `<div class="posisi-picker" id="zoomPicker_${ns}" style="margin-top:4px;">
+    ${opts.map(([v, l]) => `<button type="button" class="posisi-btn ${current === v ? 'active' : ''}" data-v="${v}" onclick="setFotoZoom('${ns}','${previewId}',${v})">${l}</button>`).join("")}
   </div>`;
 }
 function setFotoPosisi(ns, previewId, val) {
@@ -426,13 +435,20 @@ function setFotoPosisi(ns, previewId, val) {
   const img = document.querySelector(`#${previewId} img`);
   if (img) img.style.objectPosition = posisiCss(val);
 }
-let pendingFoto, pendingFotoPosisi = "center";
+function setFotoZoom(ns, previewId, val) {
+  if (ns === "student") pendingFotoZoom = val; else pendingPengurusFotoZoom = val;
+  const picker = document.getElementById(`zoomPicker_${ns}`);
+  if (picker) picker.querySelectorAll(".posisi-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.v) === val));
+  const img = document.querySelector(`#${previewId} img`);
+  if (img) img.style.transform = `scale(${val / 100})`;
+}
+let pendingFoto, pendingFotoPosisi = "center", pendingFotoZoom = 100;
 async function handleFotoSelect(e) {
   const file = e.target.files[0];
   if (!file) return;
   try {
     pendingFoto = await compressImageToBase64(file);
-    document.getElementById("fFotoPreview").innerHTML = `<img src="${pendingFoto}" alt="" style="object-position:${posisiCss(pendingFotoPosisi)};">`;
+    document.getElementById("fFotoPreview").innerHTML = `<img src="${pendingFoto}" alt="" style="${fotoStyle(pendingFotoPosisi, pendingFotoZoom)}">`;
   } catch (err) { showToast("Gagal memproses foto.", "err"); }
 }
 async function simpanSiswa(id) {
@@ -443,7 +459,7 @@ async function simpanSiswa(id) {
   const gender = document.getElementById("fGender").value || null;
   const alamat = document.getElementById("fAlamat").value.trim();
   if (!nama) { showToast("Nama tidak boleh kosong.", "err"); return; }
-  const payload = { nama, kelasId, ortu, tanggalLahir, gender, alamat, fotoPosisi: pendingFotoPosisi };
+  const payload = { nama, kelasId, ortu, tanggalLahir, gender, alamat, fotoPosisi: pendingFotoPosisi, fotoZoom: pendingFotoZoom };
   if (pendingFoto !== undefined) payload.foto = pendingFoto;
   try {
     if (id) await api(`/api/students/${id}`, "PUT", payload);
@@ -793,7 +809,7 @@ async function renderKartu() {
   grid.innerHTML = list.map(s => `
     <div class="id-card role-siswa">
       <div class="id-card-band"><img class="mini-logo" src="/assets/logo.png" alt=""><span class="id-card-role">Siswa</span></div>
-      ${s.foto ? `<img class="foto-thumb" src="${s.foto}" alt="" style="object-position:${posisiCss(s.foto_posisi)};">` : `<div class="foto-thumb">${initials(s.nama)}</div>`}
+      ${s.foto ? `<span class="foto-thumb"><img src="${s.foto}" alt="" style="${fotoStyle(s.foto_posisi, s.foto_zoom)}"></span>` : `<span class="foto-thumb">${initials(s.nama)}</span>`}
       <div class="body-pad">
         <div class="nama">${esc(s.nama)}</div>
         <div class="subtitle">Kartu Tanda Siswa</div>
@@ -915,13 +931,72 @@ async function renderPengurusData() {
         </td>
       </tr>`).join("")}</tbody></table>`;
 }
+/* ================= CUTOUT FOTO (hapus background pakai MediaPipe, jalan di browser) ================= */
+let _segmenter, _segmenterReady;
+function getSegmenter() {
+  if (_segmenterReady) return _segmenterReady;
+  _segmenterReady = new Promise((resolve) => {
+    try {
+      if (typeof SelfieSegmentation === "undefined") { resolve(null); return; }
+      _segmenter = new SelfieSegmentation({
+        locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${f}`
+      });
+      _segmenter.setOptions({ modelSelection: 0 });
+      resolve(_segmenter);
+    } catch (e) { resolve(null); }
+  });
+  return _segmenterReady;
+}
+/* Mengembalikan PNG base64 (background transparan) atau null kalau gagal/tidak didukung browser — pemanggil harus selalu punya fallback ke foto asli */
+function cutoutSubject(imgDataUrl) {
+  return new Promise(async (resolve) => {
+    const seg = await getSegmenter();
+    if (!seg) { resolve(null); return; }
+    const img = new Image();
+    img.onload = () => {
+      const timeout = setTimeout(() => resolve(null), 12000);
+      try {
+        seg.onResults((results) => {
+          clearTimeout(timeout);
+          try {
+            const w = img.naturalWidth, h = img.naturalHeight;
+            const outCanvas = document.createElement("canvas");
+            outCanvas.width = w; outCanvas.height = h;
+            const outCtx = outCanvas.getContext("2d");
+            outCtx.drawImage(img, 0, 0, w, h);
+            const imageData = outCtx.getImageData(0, 0, w, h);
+
+            const maskCanvas = document.createElement("canvas");
+            maskCanvas.width = w; maskCanvas.height = h;
+            const maskCtx = maskCanvas.getContext("2d");
+            maskCtx.filter = "blur(2px)";
+            maskCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+            const maskData = maskCtx.getImageData(0, 0, w, h);
+
+            for (let i = 0; i < imageData.data.length; i += 4) {
+              const raw = maskData.data[i];
+              imageData.data[i + 3] = Math.max(0, Math.min(255, (raw - 40) * 1.6));
+            }
+            outCtx.putImageData(imageData, 0, 0);
+            resolve(outCanvas.toDataURL("image/png"));
+          } catch (e) { resolve(null); }
+        });
+        seg.send({ image: img });
+      } catch (e) { clearTimeout(timeout); resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = imgDataUrl;
+  });
+}
+
 function openPengurusModal(id) {
   const p = id ? pengurusCache.find(x => x.id === id) : null;
   const pengurusClasses = classesCache.filter(c => c.tipe === "pengurus");
   const opts = pengurusClasses.map(c => `<option value="${c.id}" ${p && p.kelas_id === c.id ? 'selected' : ''}>${esc(c.nama)}</option>`).join("");
   pendingPengurusFoto = undefined;
   pendingPengurusFotoPosisi = (p && p.foto_posisi) || "center";
-  const previewHtml = p && p.foto ? `<img src="${p.foto}" alt="" style="object-position:${posisiCss(pendingPengurusFotoPosisi)};">` : initials(p ? p.nama : "?");
+  pendingPengurusFotoZoom = (p && p.foto_zoom) || 100;
+  const previewHtml = p && p.foto ? `<img src="${p.foto}" alt="" style="${fotoStyle(pendingPengurusFotoPosisi, pendingPengurusFotoZoom)}">` : initials(p ? p.nama : "?");
   openModal(`
     <h3>${p ? "Edit Pengurus" : "Tambah Pengurus"}</h3>
     <div class="field" style="text-align:center;">
@@ -929,6 +1004,7 @@ function openPengurusModal(id) {
       <label style="text-align:center;">Foto (opsional)</label>
       <input id="fPFoto" type="file" accept="image/*" onchange="handlePengurusFotoSelect(event)">
       ${posisiPickerHtml("fPFotoPreview", pendingPengurusFotoPosisi, "pengurus")}
+      ${zoomPickerHtml("fPFotoPreview", pendingPengurusFotoZoom, "pengurus")}
     </div>
     <div class="field"><label>Nama lengkap</label><input id="fPNama" value="${esc(p ? p.nama : '')}" placeholder="Nama pengurus"></div>
     <div class="field-row">
@@ -943,13 +1019,13 @@ function openPengurusModal(id) {
       <button class="btn btn-primary" onclick="simpanPengurus('${p ? p.id : ''}')">Simpan</button>
     </div>`);
 }
-let pendingPengurusFoto, pendingPengurusFotoPosisi = "center";
+let pendingPengurusFoto, pendingPengurusFotoPosisi = "center", pendingPengurusFotoZoom = 100;
 async function handlePengurusFotoSelect(e) {
   const file = e.target.files[0];
   if (!file) return;
   try {
     pendingPengurusFoto = await compressImageToBase64(file);
-    document.getElementById("fPFotoPreview").innerHTML = `<img src="${pendingPengurusFoto}" alt="" style="object-position:${posisiCss(pendingPengurusFotoPosisi)};">`;
+    document.getElementById("fPFotoPreview").innerHTML = `<img src="${pendingPengurusFoto}" alt="" style="${fotoStyle(pendingPengurusFotoPosisi, pendingPengurusFotoZoom)}">`;
   } catch (err) { showToast("Gagal memproses foto.", "err"); }
 }
 async function simpanPengurus(id) {
@@ -960,7 +1036,7 @@ async function simpanPengurus(id) {
   const alamat = document.getElementById("fPAlamat").value.trim();
   const noHp = document.getElementById("fPNoHp").value.trim();
   if (!nama) { showToast("Nama tidak boleh kosong.", "err"); return; }
-  const payload = { nama, tempatLahir, tanggalLahir, kelasId, alamat, noHp, fotoPosisi: pendingPengurusFotoPosisi };
+  const payload = { nama, tempatLahir, tanggalLahir, kelasId, alamat, noHp, fotoPosisi: pendingPengurusFotoPosisi, fotoZoom: pendingPengurusFotoZoom };
   if (pendingPengurusFoto !== undefined) payload.foto = pendingPengurusFoto;
   try {
     if (id) await api(`/api/pengurus/${id}`, "PUT", payload);
@@ -989,19 +1065,30 @@ async function renderPengurusKartu() {
   if (pengurusCache.length === 0) { grid.innerHTML = emptyState("card", "Belum ada pengurus", "Tambahkan pengurus dulu di tab Data Pengurus."); return; }
   const list = [...pengurusCache].sort((a, b) => a.nama.localeCompare(b.nama));
   grid.innerHTML = list.map(p => `
-    <div class="id-card role-pengurus">
-      <div class="id-card-band"><img class="mini-logo" src="/assets/logo.png" alt=""><span class="id-card-role">Pengurus</span></div>
-      ${p.foto ? `<img class="foto-thumb" src="${p.foto}" alt="" style="object-position:${posisiCss(p.foto_posisi)};">` : `<div class="foto-thumb">${initials(p.nama)}</div>`}
-      <div class="body-pad">
-        <div class="nama">${esc(p.nama)}</div>
-        <div class="subtitle">Kartu Tanda Pengurus</div>
-        <div class="qrbox" id="pqr-${p.id}"></div>
-        <div class="kode-txt mono">${p.barcode_value}</div>
-        <div class="id-card-footer">SMB Naga Putta</div>
+    <div class="id-card role-pengurus pp-card">
+      <div class="pp-photo">
+        ${p.foto ? `<img src="${p.foto}" alt="" style="${fotoStyle(p.foto_posisi, p.foto_zoom)}">` : `<div class="pp-photo-fallback">${initials(p.nama)}</div>`}
+      </div>
+      <div class="pp-overlay"></div>
+      <div class="pp-watermark" aria-hidden="true">${"PENGURUS<br>".repeat(2)}</div>
+      <div class="pp-holo" aria-hidden="true"></div>
+      <div class="pp-top">
+        <img class="pp-logo" src="/assets/logo.png" alt="">
+        <div class="pp-org">SMB Naga Putta<br><span>Sistem Absensi</span></div>
+      </div>
+      <div class="pp-tag">Pengurus</div>
+      <div class="pp-bottom">
+        <div class="pp-name">${esc(p.nama)}</div>
+        <div class="pp-name-rule"></div>
+        <div class="pp-role">Kartu Tanda Pengurus</div>
+        <div class="pp-qr-row">
+          <div class="pp-qr-frame"><div class="pp-qr" id="pqr-${p.id}"></div></div>
+          <div class="pp-kode mono">${p.barcode_value}</div>
+        </div>
       </div>
     </div>`).join("");
   list.forEach(p => {
-    try { new QRCode(document.getElementById(`pqr-${p.id}`), { text: p.barcode_value, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}
+    try { new QRCode(document.getElementById(`pqr-${p.id}`), { text: p.barcode_value, width: 90, height: 90, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}
   });
 }
 

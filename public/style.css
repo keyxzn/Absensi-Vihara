@@ -212,11 +212,11 @@ label{font-size:12px;font-weight:600;color:var(--ink-soft);display:block;margin-
 .id-card img.mini-logo{width:32px;height:32px;position:absolute;top:9px;left:11px;border-radius:50%;
   opacity:.98;border:2px solid rgba(255,255,255,0.7);}
 
-.foto-thumb{width:78px;height:78px;border-radius:50%;object-fit:cover;background:var(--siswa-blue-bg);color:var(--siswa-blue);
+.foto-thumb{width:78px;height:78px;border-radius:50%;overflow:hidden;background:var(--siswa-blue-bg);color:var(--siswa-blue);
   display:flex;align-items:center;justify-content:center;font-family:'Fraunces',serif;font-weight:700;font-size:27px;
   margin:-39px auto 8px;border:4px solid var(--surface);box-shadow:0 3px 9px rgba(43,33,26,0.2);position:relative;z-index:1;}
+.foto-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
 .id-card.role-pengurus .foto-thumb{background:var(--gold-light);color:var(--maroon-dark);}
-img.foto-thumb{padding:0;}
 
 .id-card .body-pad{padding:0 14px 16px;}
 .id-card .nama{font-family:'Fraunces',serif;font-weight:600;font-size:16px;margin-top:2px;line-height:1.25;}
@@ -227,11 +227,96 @@ img.foto-thumb{padding:0;}
 .id-card .id-card-footer{font-size:8.5px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.12em;
   border-top:1px dashed var(--border);margin-top:10px;padding-top:6px;opacity:.75;}
 
+/* ---- Kartu Pengurus versi poster (foto full-bleed) ---- */
+.pp-card{aspect-ratio:54/85;background:var(--maroon-dark);
+  box-shadow:inset 0 0 0 1.5px rgba(233,214,163,0.55) !important;}
+.pp-card:hover{box-shadow:inset 0 0 0 1.5px rgba(233,214,163,0.55), 0 10px 22px rgba(43,33,26,0.14) !important;}
+.pp-photo{position:absolute;inset:0;overflow:hidden;}
+.pp-photo img{width:100%;height:100%;object-fit:cover;display:block;}
+.pp-photo-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  font-family:'Fraunces',serif;font-weight:700;font-size:42px;color:var(--gold-light);
+  background:linear-gradient(160deg,var(--maroon) 0%,var(--maroon-dark) 100%);}
+
+/* vignette halus di tepi foto biar foto apapun terasa menyatu dengan kartu */
+.pp-photo:after{content:"";position:absolute;inset:0;
+  background:radial-gradient(ellipse at center, transparent 58%, rgba(20,9,11,0.38) 100%);}
+
+.pp-overlay{position:absolute;top:0;left:0;right:0;height:34%;z-index:1;
+  background:linear-gradient(180deg, rgba(20,9,11,0.55) 0%, rgba(20,9,11,0) 100%);}
+.pp-watermark{position:absolute;top:0;left:0;right:0;bottom:33%;z-index:1;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Work Sans',sans-serif;font-weight:800;font-size:30px;line-height:1.4;color:rgba(255,255,255,0.24);
+  text-transform:uppercase;letter-spacing:1px;text-align:center;transform:rotate(-10deg) scale(1.3);
+  white-space:nowrap;pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 14%,transparent 38%,transparent 62%,#000 86%,#000 100%);
+  mask-image:linear-gradient(90deg,#000 0%,#000 14%,transparent 38%,transparent 62%,#000 86%,#000 100%);}
+.pp-watermark span{display:block;}
+/* mode cutout beneran (background sudah dipisah via MediaPipe) — watermark tidak perlu mask palsu lagi
+   karena orangnya sendiri yang menutupi tulisan secara alami */
+.pp-card.cutout-mode .pp-watermark{-webkit-mask-image:none;mask-image:none;color:rgba(255,255,255,0.16);}
+.pp-backdrop{position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 28%, var(--maroon) 0%, var(--maroon-dark) 72%);}
+.pp-cutout{position:absolute;inset:0;z-index:1;overflow:hidden;}
+.pp-cutout img{width:100%;height:100%;object-fit:contain;object-position:center bottom;
+  display:block;transform-origin:center bottom;filter:drop-shadow(0 6px 10px rgba(20,9,11,0.35));}
+
+/* aksen foil/hologram — sentuhan "kartu identitas resmi" ala security seal */
+.pp-holo{position:absolute;top:0;right:14%;width:16px;height:130%;z-index:2;
+  background:linear-gradient(115deg,
+    rgba(233,214,163,0) 0%, rgba(255,255,255,0.55) 18%, rgba(201,151,62,0.6) 32%,
+    rgba(122,37,48,0.4) 46%, rgba(255,255,255,0.5) 60%, rgba(233,214,163,0) 78%);
+  background-size:220% 220%;
+  transform:rotate(18deg) translateY(-8%);
+  mix-blend-mode:overlay;opacity:0.75;pointer-events:none;
+  animation:ppHoloShift 7s ease-in-out infinite alternate;}
+@keyframes ppHoloShift{from{background-position:0% 0%;}to{background-position:100% 60%;}}
+@media (prefers-reduced-motion: reduce){.pp-holo{animation:none;background-position:40% 30%;}}
+
+.pp-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;
+  justify-content:space-between;z-index:2;}
+.pp-logo{width:28px;height:28px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.75);
+  box-shadow:0 2px 5px rgba(0,0,0,0.3);}
+.pp-org{text-align:right;font-size:9px;font-weight:700;line-height:1.3;color:#fff;
+  text-shadow:0 1px 3px rgba(0,0,0,0.45);}
+.pp-org span{display:block;font-weight:400;opacity:.85;font-size:8px;}
+.pp-tag{position:absolute;top:42px;left:0;z-index:2;background:var(--gold);color:var(--maroon-dark);
+  font-weight:700;font-size:9px;text-transform:uppercase;letter-spacing:.06em;padding:4px 12px 4px 10px;
+  border-radius:0 20px 20px 0;box-shadow:0 2px 6px rgba(0,0,0,0.25);}
+
+.pp-bottom{position:absolute;left:0;right:0;bottom:0;height:33%;z-index:2;text-align:center;
+  background:var(--maroon-dark);border-radius:14px 14px 0 0;
+  border-top:2px solid rgba(233,214,163,0.4);box-shadow:0 -8px 16px rgba(20,9,11,0.35);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 12px 14px;}
+/* motif mandala di sudut pita — menggemakan pola titik yang sudah dipakai di seluruh aplikasi */
+.pp-bottom:before,.pp-bottom:after{content:"";position:absolute;bottom:9px;width:26px;height:26px;
+  background:
+    radial-gradient(circle at center, transparent 0 54%, rgba(233,214,163,0.4) 55% 60%, transparent 61%),
+    radial-gradient(circle at center, transparent 0 34%, rgba(233,214,163,0.32) 35% 41%, transparent 42%);
+  opacity:.8;pointer-events:none;}
+.pp-bottom:before{left:9px;}
+.pp-bottom:after{right:9px;}
+.pp-name{font-family:'Fraunces',serif;font-weight:700;font-size:16px;color:#fff;line-height:1.2;}
+.pp-name-rule{width:26px;height:2px;background:var(--gold);margin:5px auto;border-radius:2px;}
+.pp-role{font-size:9.5px;color:var(--gold-light);font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-bottom:9px;}
+.pp-qr-row{display:flex;align-items:center;justify-content:center;gap:8px;}
+.pp-qr-frame{position:relative;width:56px;height:56px;flex-shrink:0;}
+.pp-qr-frame:before,.pp-qr-frame:after{content:"";position:absolute;width:11px;height:11px;
+  border:1.6px solid var(--gold-light);opacity:.9;}
+.pp-qr-frame:before{top:-3px;left:-3px;border-right:0;border-bottom:0;}
+.pp-qr-frame:after{bottom:-3px;right:-3px;border-left:0;border-top:0;}
+.pp-qr{background:#fff;padding:4px;border-radius:6px;width:52px;height:52px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);}
+.pp-qr img,.pp-qr canvas{width:100% !important;height:100% !important;}
+.pp-kode{font-size:9px;color:rgba(255,255,255,0.85);letter-spacing:.03em;}
+
 @media print{
   @page{margin:12mm 10mm;}
   *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important;}
   .card-grid{display:flex;flex-wrap:wrap;gap:4mm;}
+<<<<<<< HEAD
   .id-card{width:54mm;height:85mm;flex:0 0 auto;break-inside:avoid;page-break-inside:avoid;
+=======
+>>>>>>> 8f8a0e2 (update aplikasi)
     box-shadow:none;border:0.3mm solid #ccc;box-sizing:border-box;border-radius:3mm;overflow:hidden;}
   .id-card:hover{transform:none;}
   .id-card-band{height:14mm;}
@@ -246,6 +331,27 @@ img.foto-thumb{padding:0;}
   .id-card .qrbox > *{border-width:1mm;}
   .id-card .kode-txt{font-size:2.1mm;}
   .id-card .id-card-footer{font-size:1.7mm;margin-top:1.8mm;padding-top:1.2mm;}
+
+  .pp-photo-fallback{font-size:9mm;}
+  .pp-watermark{font-size:4mm;}
+  .pp-top{top:2mm;left:2mm;right:2mm;}
+  .pp-logo{width:5.5mm;height:5.5mm;border-width:0.4mm;}
+  .pp-org{font-size:1.9mm;}
+  .pp-org span{font-size:1.7mm;}
+  .pp-tag{top:8mm;font-size:1.9mm;padding:0.9mm 2.4mm 0.9mm 2mm;}
+  .pp-bottom{padding:1.4mm 2.4mm 2.6mm;border-radius:3mm 3mm 0 0;}
+  .pp-bottom:before,.pp-bottom:after{bottom:1.4mm;width:5mm;height:5mm;}
+  .pp-bottom:before{left:1.4mm;}
+  .pp-bottom:after{right:1.4mm;}
+  .pp-name{font-size:3.4mm;}
+  .pp-name-rule{width:5mm;height:0.35mm;margin:1mm auto;}
+  .pp-role{font-size:1.9mm;margin-bottom:2mm;}
+  .pp-qr-row{gap:1.6mm;}
+  .pp-qr-frame{width:12mm;height:12mm;}
+  .pp-qr-frame:before,.pp-qr-frame:after{width:2.4mm;height:2.4mm;border-width:0.35mm;}
+  .pp-qr{width:11mm;height:11mm;padding:0.8mm;border-radius:1.2mm;}
+  .pp-kode{font-size:1.9mm;}
+  .pp-holo{animation:none;background-position:40% 30%;width:3.5mm;}
 }
 
 .filter-bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;}

@@ -63,6 +63,7 @@ async function init() {
       alamat TEXT,
       foto TEXT,
       foto_posisi TEXT DEFAULT 'center',
+      foto_zoom INTEGER DEFAULT 100,
       barcode_value TEXT UNIQUE NOT NULL,
       created_at TEXT DEFAULT (datetime('now'))
     );
@@ -97,6 +98,8 @@ async function init() {
       no_hp TEXT,
       foto TEXT,
       foto_posisi TEXT DEFAULT 'center',
+      foto_zoom INTEGER DEFAULT 100,
+      foto_cutout TEXT,
       barcode_value TEXT UNIQUE NOT NULL,
       created_at TEXT DEFAULT (datetime('now'))
     );
@@ -161,6 +164,9 @@ async function init() {
   if (!studentCols.includes("foto_posisi")) {
     await run("ALTER TABLE students ADD COLUMN foto_posisi TEXT DEFAULT 'center'");
   }
+  if (!studentCols.includes("foto_zoom")) {
+    await run("ALTER TABLE students ADD COLUMN foto_zoom INTEGER DEFAULT 100");
+  }
   const classCols = (await all("PRAGMA table_info(classes)")).map((c) => c.name);
   if (!classCols.includes("tipe")) {
     await run("ALTER TABLE classes ADD COLUMN tipe TEXT NOT NULL DEFAULT 'siswa'");
@@ -171,6 +177,12 @@ async function init() {
   }
   if (!pengurusCols.includes("foto_posisi")) {
     await run("ALTER TABLE pengurus ADD COLUMN foto_posisi TEXT DEFAULT 'center'");
+  }
+  if (!pengurusCols.includes("foto_zoom")) {
+    await run("ALTER TABLE pengurus ADD COLUMN foto_zoom INTEGER DEFAULT 100");
+  }
+  if (!pengurusCols.includes("foto_cutout")) {
+    await run("ALTER TABLE pengurus ADD COLUMN foto_cutout TEXT");
   }
 }
 
