@@ -334,12 +334,14 @@ app.put("/api/settings", authRequired, requireAnyRole("pengurus","admin"), wrap(
 
 /* ---------------- SCAN / ATTENDANCE (pengurus) ---------------- */
 app.post("/api/attendance/scan", authRequired, requireRole("pengurus"), wrap(async (req, res) => {
-  const { code } = req.body || {};
-  if (!code) return res.status(400).json({ error: "Kode kosong." });
+  const { code, studentId } = req.body || {};
+  if (!code && !studentId) return res.status(400).json({ error: "Kode kosong." });
   const session = await db.get("SELECT * FROM sessions WHERE status='aktif'");
   if (!session) return res.status(400).json({ error: "Tidak ada sesi aktif." });
-  const student = await db.get("SELECT * FROM students WHERE barcode_value=?", [code.trim()]);
-  if (!student) return res.status(404).json({ error: "Kode tidak dikenali.", kind: "unknown" });
+  const student = studentId
+    ? await db.get("SELECT * FROM students WHERE id=?", [studentId])
+    : await db.get("SELECT * FROM students WHERE barcode_value=?", [code.trim()]);
+  if (!student) return res.status(404).json({ error: "Siswa tidak ditemukan.", kind: "unknown" });
   const already = await db.get("SELECT * FROM attendance WHERE session_id=? AND student_id=?", [session.id, student.id]);
   if (already) return res.status(409).json({ error: `${student.nama} sudah tercatat.`, kind: "duplicate", student, waktu: already.waktu, status: already.status });
 
@@ -474,12 +476,14 @@ app.get("/api/pengurus/csv", authRequired, requireRole("admin"), wrap(async (req
 }));
 
 app.post("/api/pengurus-attendance/scan", authRequired, requireRole("admin"), wrap(async (req, res) => {
-  const { code } = req.body || {};
-  if (!code) return res.status(400).json({ error: "Kode kosong." });
+  const { code, pengurusId } = req.body || {};
+  if (!code && !pengurusId) return res.status(400).json({ error: "Kode kosong." });
   const session = await db.get("SELECT * FROM sessions WHERE status='aktif'");
   if (!session) return res.status(400).json({ error: "Tidak ada sesi aktif. Minta pengurus membuka sesi hari ini dulu." });
-  const pengurus = await db.get("SELECT * FROM pengurus WHERE barcode_value=?", [code.trim()]);
-  if (!pengurus) return res.status(404).json({ error: "Kode tidak dikenali.", kind: "unknown" });
+  const pengurus = pengurusId
+    ? await db.get("SELECT * FROM pengurus WHERE id=?", [pengurusId])
+    : await db.get("SELECT * FROM pengurus WHERE barcode_value=?", [code.trim()]);
+  if (!pengurus) return res.status(404).json({ error: "Pengurus tidak ditemukan.", kind: "unknown" });
   const already = await db.get("SELECT * FROM pengurus_attendance WHERE session_id=? AND pengurus_id=?", [session.id, pengurus.id]);
   if (already) return res.status(409).json({ error: `${pengurus.nama} sudah tercatat.`, kind: "duplicate", pengurus, waktu: already.waktu, status: already.status });
 

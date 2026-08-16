@@ -609,6 +609,7 @@ async function renderScan() {
         <div class="scan-seal"><div class="d">${fmtDate(act.tanggal)}<br><span style="color:var(--gold);font-size:11px;font-weight:700;">SESI AKTIF</span></div></div>
         <div id="qrReader"></div>
         <div class="manual-toggle"><a onclick="toggleManual('scanInput')">Kamera tidak berfungsi? Input kode manual</a></div>
+        <div class="manual-toggle"><a onclick="openManualMarkModal('siswa')">Lupa bawa kartu? Cari &amp; tandai hadir manual</a></div>
         <div class="manual-box" id="manualBox">
           <input id="scanInput" class="mono" placeholder="Ketik kode siswa lalu Enter" autocomplete="off">
         </div>
@@ -673,8 +674,14 @@ function onScanSuccess(decodedText, onDecode) {
 }
 async function processScan(code) {
   if (!code) return;
+  return processScanPayload({ code });
+}
+async function processScanById(studentId) {
+  return processScanPayload({ studentId });
+}
+async function processScanPayload(payload) {
   try {
-    const data = await api("/api/attendance/scan", "POST", { code });
+    const data = await api("/api/attendance/scan", "POST", payload);
     const s = data.student;
     if (data.status === "hadir") {
       pushFeed(scanFeedItems, "scanFeed", "ok", `${esc(s.nama)} — ${kelasName(s.kelas_id)}`);
@@ -693,6 +700,7 @@ async function processScan(code) {
       showScanResult({ type: "err", nama: "Kode tidak dikenali", meta: "", message: e.message });
     }
   }
+  if (document.getElementById("manualMarkList")) await renderManualMarkList();
 }
 let scanResultTimer;
 const SRC_BADGE_ICONS = {
@@ -762,6 +770,7 @@ async function renderPengurusScan() {
         <div class="scan-seal"><div class="d">${fmtDate(act.tanggal)}<br><span style="color:var(--gold);font-size:11px;font-weight:700;">SESI AKTIF</span></div></div>
         <div id="qrReader"></div>
         <div class="manual-toggle"><a onclick="toggleManual('pengurusScanInput')">Kamera tidak berfungsi? Input kode manual</a></div>
+        <div class="manual-toggle"><a onclick="openManualMarkModal('pengurus')">Lupa bawa kartu? Cari &amp; tandai hadir manual</a></div>
         <div class="manual-box" id="manualBox">
           <input id="pengurusScanInput" class="mono" placeholder="Ketik kode pengurus lalu Enter" autocomplete="off">
         </div>
@@ -778,8 +787,14 @@ async function renderPengurusScan() {
 }
 async function processPengurusScan(code) {
   if (!code) return;
+  return processPengurusScanPayload({ code });
+}
+async function processPengurusScanById(pengurusId) {
+  return processPengurusScanPayload({ pengurusId });
+}
+async function processPengurusScanPayload(payload) {
   try {
-    const data = await api("/api/pengurus-attendance/scan", "POST", { code });
+    const data = await api("/api/pengurus-attendance/scan", "POST", payload);
     const p = data.pengurus;
     if (data.status === "hadir") {
       pushFeed(pengurusFeedItems, "pengurusScanFeed", "ok", `${esc(p.nama)}`);
@@ -798,6 +813,7 @@ async function processPengurusScan(code) {
       showScanResult({ type: "err", nama: "Kode tidak dikenali", meta: "", message: e.message });
     }
   }
+  if (document.getElementById("manualMarkList")) await renderManualMarkList();
 }
 
 /* ================= KARTU (QR) ================= */
@@ -1167,6 +1183,62 @@ function downloadBackupLengkap() {
       a.href = URL.createObjectURL(blob); a.download = "backup-smb-naga-putta.json"; a.click();
     })
     .catch(() => showToast("Gagal mengunduh backup.", "err"));
+}
+
+/* ================= ABSEN MANUAL (cari nama, tandai hadir tanpa kode) ================= */
+let manualMarkType = null;
+function openManualMarkModal(type) {
+  manualMarkType = type;
+  const title = type === "siswa" ? "Absen Manual — Siswa" : "Absen Manual — Pengurus";
+  openModal(`
+    <h3>${title}</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;">Buat yang lupa bawa kartu — cari namanya lalu klik "Tandai Hadir".</p>
+    <div class="field"><input id="manualMarkSearch" placeholder="Cari nama..." oninput="renderManualMarkList()" autocomplete="off"></div>
+    <div id="manualMarkList" style="max-height:360px;overflow-y:auto;"></div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Tutup</button></div>
+  `);
+  renderManualMarkList();
+  setTimeout(() => { const el = document.getElementById("manualMarkSearch"); if (el) el.focus(); }, 60);
+}
+async function renderManualMarkList() {
+  const container = document.getElementById("manualMarkList");
+  if (!container) return;
+  const q = (document.getElementById("manualMarkSearch")?.value || "").toLowerCase();
+  const sessions = (await api("/api/sessions")).sessions;
+  const act = sessions.find(s => s.status === "aktif");
+  if (!act) { container.innerHTML = `<p style="font-size:13px;color:var(--ink-soft);padding:16px 0;text-align:center;">Belum ada sesi aktif hari ini.</p>`; return; }
+
+  if (manualMarkType === "siswa") {
+    await refreshStudents();
+    const att = (await api(`/api/sessions/${act.id}/attendance`)).attendance;
+    const markedIds = new Set(att.map(a => a.student_id));
+    const list = studentsCache.filter(s => s.nama.toLowerCase().includes(q)).sort((a, b) => a.nama.localeCompare(b.nama));
+    container.innerHTML = list.length === 0
+      ? `<p style="font-size:13px;color:var(--ink-soft);padding:16px 0;text-align:center;">Tidak ditemukan.</p>`
+      : list.map(s => {
+        const already = markedIds.has(s.id);
+        return `<div class="scan-feed-item">
+          <div class="scan-avatar">${s.foto ? `<img src="${s.foto}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">` : initials(s.nama)}</div>
+          <div><b>${esc(s.nama)}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${esc(kelasName(s.kelas_id))}</span></div>
+          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processScanById('${s.id}')">Tandai Hadir</button>`}
+        </div>`;
+      }).join("");
+  } else {
+    await refreshPengurus();
+    const att = (await api(`/api/sessions/${act.id}/pengurus-attendance`)).attendance;
+    const markedIds = new Set(att.map(a => a.pengurus_id));
+    const list = pengurusCache.filter(p => p.nama.toLowerCase().includes(q)).sort((a, b) => a.nama.localeCompare(b.nama));
+    container.innerHTML = list.length === 0
+      ? `<p style="font-size:13px;color:var(--ink-soft);padding:16px 0;text-align:center;">Tidak ditemukan.</p>`
+      : list.map(p => {
+        const already = markedIds.has(p.id);
+        return `<div class="scan-feed-item">
+          <div class="scan-avatar">${initials(p.nama)}</div>
+          <div><b>${esc(p.nama)}</b></div>
+          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processPengurusScanById('${p.id}')">Tandai Hadir</button>`}
+        </div>`;
+      }).join("");
+  }
 }
 
 /* ================= INIT ================= */
