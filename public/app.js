@@ -212,7 +212,7 @@ async function goTo(key) {
 function kelasName(id) { const k = classesCache.find(c => c.id === id); return k ? k.nama : "—"; }
 function studentById(id) { return studentsCache.find(s => s.id === id); }
 function fmtDate(iso) { const d = new Date(iso + "T00:00:00"); return d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); }
-function fmtTime(iso) { return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }); }
+function fmtTime(iso) { if (!iso) return "—"; return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }); }
 function fmtDateTime(iso) {
   const d = new Date(iso);
   return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
@@ -845,17 +845,92 @@ async function renderRekap() {
   const kf = document.getElementById("rekapKelasFilter").value;
   const sortBy = document.getElementById("rekapSortFilter").value;
   const data = await api("/api/rekap" + (kf ? `?kelasId=${kf}` : ""));
-  let list = data.rekap;
-  if (sortBy === "pct_asc") list = [...list].sort((a, b) => a.persentase - b.persentase || a.nama.localeCompare(b.nama));
-  else if (sortBy === "nama_asc") list = [...list].sort((a, b) => a.nama.localeCompare(b.nama));
-  else list = [...list].sort((a, b) => b.persentase - a.persentase || a.nama.localeCompare(b.nama));
-  const el = document.getElementById("rekapTableWrap");
-  if (list.length === 0) { el.innerHTML = emptyState("chart", "Belum ada data", "Rekap akan muncul setelah ada siswa dan sesi absen."); return; }
-  el.innerHTML = `<table><thead><tr><th>Nama</th><th>Kelas</th><th>Hadir</th><th>Terlambat</th><th>Total Sesi</th><th>Persentase</th></tr></thead><tbody>
-    ${list.map(s => `<tr><td>${esc(s.nama)}</td><td>${kelasName(s.kelas_id)}</td><td>${s.hadir}</td><td>${s.terlambat}</td><td>${s.totalSesi}</td>
-      <td><span class="pill ${s.persentase >= 80 ? 'pill-green' : s.persentase >= 50 ? 'pill-gold' : 'pill-clay'}">${s.persentase}%</span></td></tr>`).join("")}
-  </tbody></table>`;
+  drawRekap("siswa", data, sortBy);
 }
+
+const ST = { hadir: ["✓", "Hadir"], terlambat: ["T", "Terlambat"], kosong: ["–", "Tidak tercatat"] };
+let rekapData = null, rekapType = "siswa", rekapN = 8;
+
+function drawRekap(type, data, sortBy = "pct_desc") {
+  rekapData = data; rekapType = type;
+  const el = document.getElementById(type === "siswa" ? "rekapTableWrap" : "pengurusRekapTableWrap");
+  el.className = "";
+  const all = data.sessions, shown = rekapN ? all.slice(-rekapN) : all, last = all[all.length - 1];
+  const list = [...data.rekap].sort((a, b) => (sortBy === "nama_asc" ? 0 : sortBy === "pct_asc" ? a.persentase - b.persentase : b.persentase - a.persentase) || a.nama.localeCompare(b.nama));
+  const avg = list.length ? Math.round(list.reduce((n, p) => n + p.persentase, 0) / list.length) : 0;
+  const lastCount = last ? list.filter(p => p.absen[last.id] === "hadir").length : 0;
+  const jarang = all.length >= 3 ? list.filter(p => all.slice(-3).every(s => !p.absen[s.id])) : [];
+  const short = t => new Date(t + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+  const stat = (v, l) => `<div class="card rk-stat"><b>${v}</b><span>${l}</span></div>`;
+  el.innerHTML = `
+    <div class="rk-stats">
+      ${stat(all.length, "sesi tercatat")}${stat(avg + "%", "rata-rata kehadiran")}
+      ${stat(last ? `${lastCount}/${list.length}` : "—", last ? "hadir " + short(last.tanggal) : "belum ada sesi")}
+      ${stat(jarang.length, "kosong 3 sesi terakhir")}
+    </div>
+    ${jarang.length ? `<p class="rk-note"><b>Perlu disapa:</b> ${jarang.map(p => esc(p.nama)).join(", ")}</p>` : ""}
+    <div class="rk-tools">
+      <input placeholder="Cari nama..." oninput="cariRekap(this.value)">
+      <select onchange="rekapN=+this.value;drawRekap(rekapType,rekapData,'${sortBy}')">
+        ${[[4, "4 sesi terakhir"], [8, "8 sesi terakhir"], [0, "Semua sesi"]].map(([v, l]) => `<option value="${v}" ${v === rekapN ? "selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <button class="btn btn-sm btn-outline" onclick="openSesiSusulan()">+ Sesi tanggal lalu</button>
+    </div>
+    ${!list.length || !all.length ? `<div class="card">${emptyState("chart", "Belum ada data", "Tambahkan orang dan sesi dulu.")}</div>` : `
+    <p class="rk-note">Klik kotak untuk mengisi, mengubah, atau menghapus absen. ✓ hadir, T terlambat, – tidak tercatat.</p>
+    <div class="card table-wrap"><table class="rk-table"><thead><tr><th>Nama</th><th>Kehadiran</th>${shown.map(s => `<th>${short(s.tanggal)}</th>`).join("")}</tr></thead><tbody>
+    ${list.map(p => `<tr data-n="${esc(p.nama.toLowerCase())}">
+      <td><b>${esc(p.nama)}</b>${type === "siswa" ? `<small>${esc(kelasName(p.kelas_id))}</small>` : ""}</td>
+      <td><b>${p.persentase}%</b><div class="rk-bar"><i class="${p.persentase >= 80 ? "ok" : p.persentase >= 50 ? "mid" : "low"}" style="width:${p.persentase}%"></i></div><small>${p.hadir} hadir, ${p.terlambat} terlambat</small></td>
+      ${shown.map(s => { const k = p.absen[s.id] || "kosong"; return `<td><button class="rk-cell ${k}" title="${ST[k][1]}" aria-label="${esc(p.nama)}, ${short(s.tanggal)}: ${ST[k][1]}" onclick="pilihAbsen('${p.id}','${s.id}')">${ST[k][0]}</button></td>`; }).join("")}
+    </tr>`).join("")}</tbody></table></div>`}`;
+  const wrap = el.querySelector(".table-wrap");
+  if (wrap) wrap.scrollLeft = wrap.scrollWidth;
+}
+function cariRekap(q) {
+  document.querySelectorAll(".rk-table tbody tr").forEach(tr => tr.style.display = tr.dataset.n.includes(q.toLowerCase()) ? "" : "none");
+}
+function refreshRekap() { return rekapType === "siswa" ? renderRekap() : renderPengurusRekap(); }
+
+function pilihAbsen(pid, sid) {
+  const p = rekapData.rekap.find(x => x.id === pid), s = rekapData.sessions.find(x => x.id === sid);
+  openModal(`<h3>${esc(p.nama)}</h3><p>${fmtDate(s.tanggal)}<br>Sekarang: <b>${ST[p.absen[sid] || "kosong"][1]}</b></p>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="setAbsen('${sid}','${pid}','hadir')">Hadir</button>
+      <button class="btn btn-outline" onclick="setAbsen('${sid}','${pid}','terlambat')">Terlambat</button>
+      ${p.absen[sid] ? `<button class="btn btn-danger" onclick="setAbsen('${sid}','${pid}',null)">Hapus absen</button>` : ""}
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+    </div>`);
+}
+function urlAbsen(type, sid, pid) { return `/api/sessions/${sid}/${type === "siswa" ? "" : "pengurus-"}attendance/${pid}`; }
+async function setAbsen(sid, pid, status) {
+  try {
+    await api(urlAbsen(rekapType, sid, pid), "PUT", { status });
+    closeModal(); await refreshRekap();
+    showToast(status ? "Absen disimpan." : "Absen dihapus.");
+  } catch (e) { showToast(e.message, "err"); }
+}
+async function batalAbsen(sid, pid) {
+  if (!confirm("Hapus absen orang ini?")) return;
+  try {
+    await api(urlAbsen(manualMarkType, sid, pid), "PUT", { status: null });
+    await renderManualMarkList(); showToast("Absen dihapus.");
+  } catch (e) { showToast(e.message, "err"); }
+}
+function openSesiSusulan() {
+  openModal(`<h3>Sesi tanggal lalu</h3><p>Untuk minggu yang lupa dibuka sesinya.</p>
+    <div class="field"><input type="date" id="susulanTgl" max="${new Date().toLocaleDateString("en-CA")}"></div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Batal</button><button class="btn btn-primary" onclick="simpanSesiSusulan()">Buat sesi</button></div>`);
+}
+async function simpanSesiSusulan() {
+  const tanggal = document.getElementById("susulanTgl").value;
+  if (!tanggal) return showToast("Pilih tanggalnya dulu.", "err");
+  try {
+    await api("/api/sessions", "POST", { tanggal });
+    rekapN = 0; closeModal(); await refreshRekap(); showToast("Sesi dibuat. Klik kotaknya untuk isi absen.");
+  } catch (e) { showToast(e.message, "err"); }
+}
+
 function downloadRekapCSV() {
   const kf = document.getElementById("rekapKelasFilter").value;
   const url = "/api/rekap/csv" + (kf ? `?kelasId=${kf}` : "");
@@ -1110,13 +1185,7 @@ async function renderPengurusKartu() {
 
 /* ---- Rekap Pengurus ---- */
 async function renderPengurusRekap() {
-  const data = await api("/api/pengurus-rekap");
-  const el = document.getElementById("pengurusRekapTableWrap");
-  if (data.rekap.length === 0) { el.innerHTML = emptyState("chart", "Belum ada data", "Rekap akan muncul setelah ada pengurus dan sesi absen."); return; }
-  el.innerHTML = `<table><thead><tr><th>Nama</th><th>Hadir</th><th>Terlambat</th><th>Total Sesi</th><th>Persentase</th></tr></thead><tbody>
-    ${data.rekap.map(p => `<tr><td>${esc(p.nama)}</td><td>${p.hadir}</td><td>${p.terlambat}</td><td>${p.totalSesi}</td>
-      <td><span class="pill ${p.persentase >= 80 ? 'pill-green' : p.persentase >= 50 ? 'pill-gold' : 'pill-clay'}">${p.persentase}%</span></td></tr>`).join("")}
-  </tbody></table>`;
+  drawRekap("pengurus", await api("/api/pengurus-rekap"));
 }
 function downloadPengurusRekapCSV() {
   fetch("/api/pengurus-rekap/csv", { headers: { Authorization: "Bearer " + token } })
@@ -1220,7 +1289,7 @@ async function renderManualMarkList() {
         return `<div class="scan-feed-item">
           <div class="scan-avatar">${s.foto ? `<img src="${s.foto}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">` : initials(s.nama)}</div>
           <div><b>${esc(s.nama)}</b><br><span style="font-size:11.5px;color:var(--ink-soft);">${esc(kelasName(s.kelas_id))}</span></div>
-          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processScanById('${s.id}')">Tandai Hadir</button>`}
+          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span><button class="btn btn-sm btn-danger" onclick="batalAbsen('${act.id}','${s.id}')">Batalkan</button>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processScanById('${s.id}')">Tandai Hadir</button>`}
         </div>`;
       }).join("");
   } else {
@@ -1235,7 +1304,7 @@ async function renderManualMarkList() {
         return `<div class="scan-feed-item">
           <div class="scan-avatar">${initials(p.nama)}</div>
           <div><b>${esc(p.nama)}</b></div>
-          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processPengurusScanById('${p.id}')">Tandai Hadir</button>`}
+          ${already ? `<span class="pill pill-green" style="margin-left:auto;">Sudah</span><button class="btn btn-sm btn-danger" onclick="batalAbsen('${act.id}','${p.id}')">Batalkan</button>` : `<button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="processPengurusScanById('${p.id}')">Tandai Hadir</button>`}
         </div>`;
       }).join("");
   }
