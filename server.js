@@ -400,6 +400,16 @@ function ubahAbsen(table, col, people) {
 app.put("/api/sessions/:id/attendance/:personId", authRequired, requireRole("pengurus"), ubahAbsen("attendance", "student_id", "students"));
 app.put("/api/sessions/:id/pengurus-attendance/:personId", authRequired, requireRole("admin"), ubahAbsen("pengurus_attendance", "pengurus_id", "pengurus"));
 
+app.put("/api/students/:id/wa", authRequired, requireRole("pengurus"), wrap(async (req, res) => {
+  const { noHp, grup } = req.body || {};
+  let no = String(noHp || "").replace(/\D/g, "");
+  if (no.startsWith("0")) no = "62" + no.slice(1);
+  else if (no.startsWith("8")) no = "62" + no;
+  if (no && (no.length < 10 || no.length > 15)) return res.status(400).json({ error: "Nomor tidak valid." });
+  await db.run("UPDATE students SET no_hp=?, grup_wa=? WHERE id=?", [no, grup ? 1 : 0, req.params.id]);
+  res.json({ ok: true });
+}));
+
 app.get("/api/rekap", authRequired, wrap(async (req, res) => {
   const kelasId = req.query.kelasId || null;
   const students = kelasId
