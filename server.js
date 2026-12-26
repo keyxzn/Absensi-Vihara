@@ -221,6 +221,11 @@ app.delete("/api/classes/:id", authRequired, requireAnyRole("pengurus","admin"),
 app.get("/api/students", authRequired, wrap(async (req, res) => {
   res.json({ students: await db.all("SELECT * FROM students ORDER BY nama") });
 }));
+function rapikanNo(v) {
+  let no = String(v || "").replace(/\D/g, "");
+  if (no.startsWith("0")) no = "62" + no.slice(1); else if (no.startsWith("8")) no = "62" + no;
+  return no;
+}
 app.post("/api/students", authRequired, requireRole("pengurus"), wrap(async (req, res) => {
   const { nama, kelasId, ortu, tanggalLahir, gender, alamat, foto, fotoPosisi, fotoZoom } = req.body || {};
   if (!nama) return res.status(400).json({ error: "Nama siswa wajib diisi." });
@@ -231,6 +236,7 @@ app.post("/api/students", authRequired, requireRole("pengurus"), wrap(async (req
   const barcodeValue = "SMB-" + crypto.randomBytes(4).toString("hex").toUpperCase();
   await db.run("INSERT INTO students (id, nama, kelas_id, ortu, tanggal_lahir, gender, alamat, foto, foto_posisi, foto_zoom, barcode_value) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
     [id, nama.trim(), kelasId || null, ortu || "", tanggalLahir || null, gender || null, alamat || "", foto || null, fotoPosisi || "center", fotoZoom || 100, barcodeValue]);
+  await db.run("UPDATE students SET no_hp=? WHERE id=?", [rapikanNo(req.body.noHp), id]);
   res.json({ ok: true, id, barcodeValue });
 }));
 app.put("/api/students/:id", authRequired, requireRole("pengurus"), wrap(async (req, res) => {
@@ -244,6 +250,7 @@ app.put("/api/students/:id", authRequired, requireRole("pengurus"), wrap(async (
   }
   await db.run("UPDATE students SET nama=?, kelas_id=?, ortu=?, tanggal_lahir=?, gender=?, alamat=?, foto=?, foto_posisi=?, foto_zoom=? WHERE id=?",
     [nama ?? s.nama, kelasId ?? s.kelas_id, ortu ?? s.ortu, tanggalLahir ?? s.tanggal_lahir, gender ?? s.gender, alamat ?? s.alamat, foto !== undefined ? foto : s.foto, fotoPosisi ?? s.foto_posisi, fotoZoom ?? s.foto_zoom, req.params.id]);
+  if (req.body.noHp !== undefined) await db.run("UPDATE students SET no_hp=? WHERE id=?", [rapikanNo(req.body.noHp), req.params.id]);
   res.json({ ok: true });
 }));
 app.get("/api/students/csv", authRequired, wrap(async (req, res) => {
