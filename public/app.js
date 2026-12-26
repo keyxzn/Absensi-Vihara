@@ -95,6 +95,7 @@ function showLogin() {
   document.getElementById("app").classList.remove("active");
 }
 async function doLogin() {
+  passwordBawaan = [...document.querySelectorAll("#loginScreen input[type=password]")].some(i => i.value === "admin123");
   const u = document.getElementById("loginUser").value.trim();
   const p = document.getElementById("loginPass").value;
   const errBox = document.getElementById("loginErr");
@@ -255,7 +256,7 @@ async function fillKelasSelects() {
 
 /* ================= RINGKASAN ================= */
 async function renderRingkasan() {
-  if (currentUser.role === "admin") { await renderRingkasanAdmin(); return; }
+  if (currentUser.role === "admin") { await renderRingkasanAdmin(); await renderUlangTahun(); return; }
   await renderRingkasanPengurus();
   await renderHariIni();
 }
@@ -409,6 +410,7 @@ function openStudentModal(id) {
         </select>
       </div>
     </div>
+    <div class="field"><label>No. WA anak (opsional)</label><input id="fNoHp" inputmode="tel" value="${esc(s ? s.no_hp || '' : '')}" placeholder="08xxxxxxxxxx"></div>
     <div class="field"><label>Kontak orang tua (opsional)</label><input id="fOrtu" value="${esc(s ? s.ortu || '' : '')}" placeholder="No. HP / nama"></div>
     <div class="field"><label>Alamat (opsional)</label><input id="fAlamat" value="${esc(s ? s.alamat || '' : '')}" placeholder="Alamat rumah"></div>
     <div class="modal-actions">
@@ -462,7 +464,7 @@ async function simpanSiswa(id) {
   const gender = document.getElementById("fGender").value || null;
   const alamat = document.getElementById("fAlamat").value.trim();
   if (!nama) { showToast("Nama tidak boleh kosong.", "err"); return; }
-  const payload = { nama, kelasId, ortu, tanggalLahir, gender, alamat, fotoPosisi: pendingFotoPosisi, fotoZoom: pendingFotoZoom };
+  const payload = { noHp: document.getElementById("fNoHp").value.trim(), nama, kelasId, ortu, tanggalLahir, gender, alamat, fotoPosisi: pendingFotoPosisi, fotoZoom: pendingFotoZoom };
   if (pendingFoto !== undefined) payload.foto = pendingFoto;
   try {
     if (id) await api(`/api/students/${id}`, "PUT", payload);
@@ -1425,4 +1427,44 @@ async function renderHariIni() {
       <button class="btn hero-btn" onclick="goTo('${aktif ? "scan" : "sesi"}')">${aktif ? "Scan absen" : "Buka sesi"}</button>
     </div>
     ${sapa.length ? `<div class="card hero-sapa"><b>Perlu disapa (kosong 3 sesi)</b><p>${sapa.map(p => esc(p.nama)).join(", ")}</p><button class="btn btn-sm btn-outline" onclick="waFilter='sapa';goTo('wa')">Sapa lewat WA</button></div>` : ""}`;
+}
+
+/* ================= ULANG TAHUN PENGURUS (ADMIN) ================= */
+var passwordBawaan;
+function hariLagi(tgl) {
+  const n = new Date(), hariIni = new Date(n.getFullYear(), n.getMonth(), n.getDate()), [, m, d] = tgl.split("-").map(Number);
+  let u = new Date(n.getFullYear(), m - 1, d);
+  if (u < hariIni) u = new Date(n.getFullYear() + 1, m - 1, d);
+  return Math.round((u - hariIni) / 86400000);
+}
+async function renderUlangTahun() {
+  let box = document.getElementById("ultah");
+  if (!box) { box = document.createElement("div"); box.id = "ultah"; document.getElementById("statGrid").before(box); }
+  await refreshPengurus();
+  const list = pengurusCache.filter(p => p.tanggal_lahir).map(p => ({ ...p, sisa: hariLagi(p.tanggal_lahir) })).filter(p => p.sisa <= 7).sort((a, b) => a.sisa - b.sisa);
+  const bisaNotif = "Notification" in window && Notification.permission === "default";
+  box.innerHTML = `${passwordBawaan ? `<div class="card hero-sapa"><b>Password masih bawaan (admin123). Ganti sekarang ya.</b></div>` : ""}
+    <div class="card hero-sapa"><b>Ulang tahun pengurus (7 hari ke depan)</b>
+    ${list.map(p => `<div class="wa-row"><b>${esc(p.nama)}</b><span>${p.sisa ? p.sisa + " hari lagi" : "Hari ini!"}</span>
+      <button class="btn btn-sm btn-outline" onclick="ucapUltah('${p.id}',false)">Ucapin</button>
+      <button class="btn btn-sm btn-primary" onclick="ucapUltah('${p.id}',true)">Umumkan ke grup</button></div>`).join("") || "<p>Belum ada.</p>"}
+    ${bisaNotif ? `<button class="btn btn-sm btn-outline" onclick="Notification.requestPermission().then(renderUlangTahun)">Aktifkan notifikasi</button>` : ""}</div>`;
+  notifUltah(list.filter(p => !p.sisa));
+}
+function ucapUltah(id, keGrup) {
+  const p = pengurusCache.find(x => x.id === id), hari = hariLagi(p.tanggal_lahir);
+  const no = String(p.no_hp || "").replace(/\D/g, "").replace(/^0/, "62");
+  const tgl = new Date(p.tanggal_lahir + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long" });
+  bukaWa(keGrup ? "" : no, keGrup ? `Pengumuman: ${hari ? "tanggal " + tgl : "hari ini"} ${p.nama} ulang tahun. Yuk kirim doa dan ucapan!` : `Selamat ulang tahun, ${p.nama}! Semoga sehat dan berbahagia selalu.`);
+}
+async function notifUltah(list) {
+  if (!list.length || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+  const kunci = "notifUltah-" + new Date().toDateString();
+  try {
+    if (localStorage.getItem(kunci)) return;
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    await reg.showNotification("Ulang tahun pengurus hari ini", { body: list.map(p => p.nama).join(", "), icon: "/assets/logo.png" });
+    localStorage.setItem(kunci, "1");
+  } catch (e) {}
 }
