@@ -459,3 +459,19 @@ body{background-image:linear-gradient(180deg,rgba(224,168,58,0.14),transparent 3
 #srcName{font-size:30px;line-height:1.15;}
 @media (max-width:600px){.rk-table tr{margin:8px;border:1px solid var(--border);border-radius:14px;}}
 @media (prefers-reduced-motion:reduce){#scanResultOverlay{animation:none !important;}}
+
+/* ---------- WARNA STATUS ---------- */
+.src-badge.ok{background:var(--green);} .src-badge.late{background:#E0A83A;} .src-badge.dup{background:#7C756B;} .src-badge.err{background:#B3362B;}
+.src-banner.late{background:#FBEFCB;color:#7A5300;} .src-banner.dup{background:#ECEAE6;color:#514C44;} .src-banner.err{background:#F8DEDA;color:#9B2A20;}
+#scanResultOverlay:has(.src-banner.dup){animation:kelipAbu 1s ease;} #scanResultOverlay:has(.src-banner.err){animation:kelipMerah 1s ease;}
+@keyframes kelipAbu{0%,40%{background:#7C756B;}} @keyframes kelipMerah{0%,40%{background:#B3362B;}}
+/* ---------- TEKS REKAP ---------- */
+.rk-table{font-size:14.5px;} .rk-table small,.rk-trend div{font-size:12.5px;} .rk-stat span,.rk-note{font-size:13.5px;}
+/* ---------- MODE GELAP ---------- */
+@media (prefers-color-scheme:dark){
+  :root{color-scheme:dark;--maroon:#B94A5A;--maroon-dark:#3A121A;--ink:#F1E9DC;--ink-soft:#B9AD9C;--cream:#17120F;--surface:#231C18;--border:#43372E;
+    --green-bg:#1F3328;--clay-bg:#3B221C;--amber:#E8BE6A;--amber-bg:#3A2D14;--siswa-blue-bg:#1D2B35;}
+  .rk-name,.rk-stat b{color:#F09AA6;}
+  input,select,textarea{background:var(--surface);color:var(--ink);border-color:var(--border);}
+}
+@media (prefers-color-scheme:dark){body{background-image:none;}}
