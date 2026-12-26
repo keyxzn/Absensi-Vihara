@@ -149,6 +149,8 @@ async function init() {
   // Migrasi ringan: tambah kolom baru ke database yang sudah lama dibuat sebelum
   // fitur tanggal lahir & gender ada, supaya data lama tidak perlu dihapus/dibuat ulang.
   const studentCols = (await all("PRAGMA table_info(students)")).map((c) => c.name);
+  if (!studentCols.includes("no_hp")) await run("ALTER TABLE students ADD COLUMN no_hp TEXT");
+  if (!studentCols.includes("grup_wa")) await run("ALTER TABLE students ADD COLUMN grup_wa INTEGER DEFAULT 0");
   if (!studentCols.includes("tanggal_lahir")) {
     await run("ALTER TABLE students ADD COLUMN tanggal_lahir TEXT");
   }
