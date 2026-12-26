@@ -402,3 +402,19 @@ label{font-size:12px;font-weight:600;color:var(--ink-soft);display:block;margin-
   #main{padding:0;max-width:none;}
   body{background:#fff;}
 }
+
+/* ---------- REKAP ---------- */
+.rk-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px;}
+.rk-stat b{display:block;font:600 26px 'Fraunces',serif;color:var(--maroon);}
+.rk-stat span,.rk-note{font-size:12.5px;color:var(--ink-soft);}
+.rk-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;}
+.rk-tools input,.rk-tools select{width:auto;flex:1 1 160px;}
+.rk-table th,.rk-table td{white-space:nowrap;}
+.rk-table td:first-child,.rk-table th:first-child{position:sticky;left:0;background:var(--surface);z-index:1;max-width:150px;overflow:hidden;text-overflow:ellipsis;}
+.rk-table small{display:block;font-size:11px;color:var(--ink-soft);}
+.rk-bar{width:90px;height:6px;border-radius:9px;background:var(--border);overflow:hidden;margin:3px 0;}
+.rk-bar i{display:block;height:100%;}
+.rk-bar .ok{background:var(--green);} .rk-bar .mid{background:var(--gold);} .rk-bar .low{background:var(--clay);}
+.rk-cell{width:34px;height:34px;border-radius:8px;border:1px dashed var(--border);background:transparent;color:var(--ink-soft);font-weight:700;cursor:pointer;}
+.rk-cell.hadir{background:var(--green);border:0;color:#fff;}
+.rk-cell.terlambat{background:var(--amber-bg);border:0;color:var(--amber);}
