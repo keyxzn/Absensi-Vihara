@@ -274,6 +274,14 @@ app.get("/api/sessions", authRequired, wrap(async (req, res) => {
 }));
 app.post("/api/sessions", authRequired, requireAnyRole("pengurus","admin"), wrap(async (req, res) => {
   const today = todayInTZ();
+  const tgl = (req.body || {}).tanggal;
+  if (tgl && tgl !== today) {
+    // sesi susulan: langsung ditutup, sesi aktif tidak diganggu
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) || tgl > today) return res.status(400).json({ error: "Tanggal tidak valid." });
+    if (await db.get("SELECT 1 x FROM sessions WHERE tanggal=?", [tgl])) return res.status(400).json({ error: "Sesi tanggal itu sudah ada." });
+    await db.run("INSERT INTO sessions (id, tanggal, status) VALUES (?,?,'ditutup')", [crypto.randomUUID(), tgl]);
+    return res.json({ ok: true });
+  }
   const already = await db.get("SELECT 1 x FROM sessions WHERE tanggal=? AND status='aktif'", [today]);
   if (already) return res.status(400).json({ error: "Sesi hari ini sudah aktif." });
   await db.run("UPDATE sessions SET status='ditutup' WHERE status='aktif'");
@@ -359,21 +367,45 @@ app.post("/api/attendance/scan", authRequired, requireRole("pengurus"), wrap(asy
 }));
 
 /* ---------------- REKAP (pengurus) ---------------- */
+async function buatRekap(people, table, col) {
+  const sessions = await db.all("SELECT * FROM sessions ORDER BY tanggal");
+  const map = {};
+  for (const a of await db.all(`SELECT session_id, ${col} pid, status FROM ${table}`)) (map[a.pid] ||= {})[a.session_id] = a.status;
+  const rekap = people.map((p) => {
+    const absen = map[p.id] || {};
+    const hadir = Object.values(absen).filter((v) => v === "hadir").length;
+    const terlambat = Object.values(absen).filter((v) => v === "terlambat").length;
+    return { ...p, absen, hadir, terlambat, persentase: sessions.length ? Math.round((hadir / sessions.length) * 100) : 0 };
+  });
+  return { rekap, sessions, totalSesi: sessions.length };
+}
+function ubahAbsen(table, col, people) {
+  return wrap(async (req, res) => {
+    const { id, personId } = req.params;
+    const status = (req.body || {}).status || null;
+    if (status && !["hadir", "terlambat"].includes(status)) return res.status(400).json({ error: "Status tidak valid." });
+    const session = await db.get("SELECT * FROM sessions WHERE id=?", [id]);
+    const person = await db.get(`SELECT id FROM ${people} WHERE id=?`, [personId]);
+    if (!session || !person) return res.status(404).json({ error: "Data tidak ditemukan." });
+    if (!status) await db.run(`DELETE FROM ${table} WHERE session_id=? AND ${col}=?`, [id, personId]);
+    else {
+      // jam hanya dicatat kalau diisi di hari yang sama; absen susulan tanpa jam
+      const waktu = session.tanggal === todayInTZ() ? new Date().toISOString() : "";
+      await db.run(`INSERT INTO ${table} (id, session_id, ${col}, waktu, status) VALUES (?,?,?,?,?)
+        ON CONFLICT(session_id, ${col}) DO UPDATE SET status=excluded.status`, [crypto.randomUUID(), id, personId, waktu, status]);
+    }
+    res.json({ ok: true });
+  });
+}
+app.put("/api/sessions/:id/attendance/:personId", authRequired, requireRole("pengurus"), ubahAbsen("attendance", "student_id", "students"));
+app.put("/api/sessions/:id/pengurus-attendance/:personId", authRequired, requireRole("admin"), ubahAbsen("pengurus_attendance", "pengurus_id", "pengurus"));
+
 app.get("/api/rekap", authRequired, wrap(async (req, res) => {
   const kelasId = req.query.kelasId || null;
-  const totalSesi = (await db.get("SELECT COUNT(*) c FROM sessions")).c;
   const students = kelasId
     ? await db.all("SELECT * FROM students WHERE kelas_id=? ORDER BY nama", [kelasId])
     : await db.all("SELECT * FROM students ORDER BY nama");
-  const result = [];
-  for (const s of students) {
-    const hadir = (await db.get("SELECT COUNT(*) c FROM attendance WHERE student_id=? AND status='hadir'", [s.id])).c;
-    const telat = (await db.get("SELECT COUNT(*) c FROM attendance WHERE student_id=? AND status='terlambat'", [s.id])).c;
-    const pct = totalSesi ? Math.round((hadir / totalSesi) * 100) : 0;
-    result.push({ ...s, hadir, terlambat: telat, totalSesi, persentase: pct });
-  }
-  result.sort((a, b) => b.persentase - a.persentase || a.nama.localeCompare(b.nama));
-  res.json({ rekap: result, totalSesi });
+  res.json(await buatRekap(students, "attendance", "student_id"));
 }));
 
 app.get("/api/rekap/csv", authRequired, wrap(async (req, res) => {
@@ -508,17 +540,7 @@ app.get("/api/sessions/:id/pengurus-attendance", authRequired, requireRole("admi
 }));
 
 app.get("/api/pengurus-rekap", authRequired, requireRole("admin"), wrap(async (req, res) => {
-  const totalSesi = (await db.get("SELECT COUNT(*) c FROM sessions")).c;
-  const list = await db.all("SELECT * FROM pengurus ORDER BY nama");
-  const result = [];
-  for (const p of list) {
-    const hadir = (await db.get("SELECT COUNT(*) c FROM pengurus_attendance WHERE pengurus_id=? AND status='hadir'", [p.id])).c;
-    const telat = (await db.get("SELECT COUNT(*) c FROM pengurus_attendance WHERE pengurus_id=? AND status='terlambat'", [p.id])).c;
-    const pct = totalSesi ? Math.round((hadir / totalSesi) * 100) : 0;
-    result.push({ ...p, hadir, terlambat: telat, totalSesi, persentase: pct });
-  }
-  result.sort((a, b) => b.persentase - a.persentase || a.nama.localeCompare(b.nama));
-  res.json({ rekap: result, totalSesi });
+  res.json(await buatRekap(await db.all("SELECT * FROM pengurus ORDER BY nama"), "pengurus_attendance", "pengurus_id"));
 }));
 app.get("/api/pengurus-rekap/csv", authRequired, requireRole("admin"), wrap(async (req, res) => {
   const totalSesi = (await db.get("SELECT COUNT(*) c FROM sessions")).c;
