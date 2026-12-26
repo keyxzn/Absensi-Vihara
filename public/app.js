@@ -158,6 +158,7 @@ const PAGES = [
   { key: "sesi", label: "Sesi Absen", roles: ["pengurus", "admin"], icon: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>' },
   { key: "kartu", label: "Kartu Absen", roles: ["pengurus"], icon: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M10 10v4M13 10v4M16 10v4"/>' },
   { key: "rekap", label: "Rekap", roles: ["pengurus"], icon: '<path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-7"/>' },
+  { key: "wa", label: "WhatsApp", roles: ["pengurus"], icon: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/>' },
   { key: "akun", label: "Kelola Akun", roles: ["admin"], icon: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 8.5c1.8.3 3 1.7 3 3.5M17 14c1.8.4 3 1.7 3 3.5"/>' },
   { key: "pengurus-data", label: "Data Pengurus", roles: ["admin"], icon: '<circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.8 3-6.5 7-6.5s7 2.7 7 6.5"/>' },
   { key: "pengurus-scan", label: "Scan Absen Pengurus", roles: ["admin"], icon: '<path d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3M7 12h10"/>' },
@@ -198,6 +199,7 @@ async function goTo(key) {
     if (key === "scan") await renderScan();
     if (key === "kartu") await renderKartu();
     if (key === "rekap") await renderRekap();
+    if (key === "wa") await renderWa();
     if (key === "akun") await renderAkun();
     if (key === "pengurus-data") await renderPengurusData();
     if (key === "pengurus-scan") await renderPengurusScan();
@@ -255,6 +257,7 @@ async function fillKelasSelects() {
 async function renderRingkasan() {
   if (currentUser.role === "admin") { await renderRingkasanAdmin(); return; }
   await renderRingkasanPengurus();
+  await renderHariIni();
 }
 function drawTrendChart(last6, counts) {
   const max = Math.max(1, ...counts);
@@ -849,7 +852,7 @@ async function renderRekap() {
 }
 
 const ST = { hadir: ["✓", "Hadir"], terlambat: ["T", "Terlambat"], kosong: ["–", "Tidak tercatat"] };
-let rekapData = null, rekapType = "siswa", rekapN = 8;
+let rekapData = null, rekapType = "siswa", rekapN = window.innerWidth <= 600 ? 4 : 8;
 
 function drawRekap(type, data, sortBy = "pct_desc") {
   rekapData = data; rekapType = type;
@@ -869,7 +872,10 @@ function drawRekap(type, data, sortBy = "pct_desc") {
       ${stat(jarang.length, "kosong 3 sesi terakhir")}
     </div>
     ${jarang.length ? `<p class="rk-note"><b>Perlu disapa:</b> ${jarang.map(p => esc(p.nama)).join(", ")}</p>` : ""}
+    ${shown.length ? `<div class="card rk-trend">${shown.map(s => { const n = list.filter(p => p.absen[s.id] === "hadir").length; return `<div><b>${n}</b><i style="height:${list.length ? Math.round(n / list.length * 70) : 0}px"></i><span>${short(s.tanggal)}</span></div>`; }).join("")}</div>` : ""}
     <div class="rk-tools">
+      <button class="btn btn-sm btn-primary" onclick="kirimRekapWa()">Kirim rekap via WA</button>
+      <button class="btn btn-sm btn-outline" onclick="kirimRekapWa(true)">Salin ringkasan</button>
       <input placeholder="Cari nama..." oninput="cariRekap(this.value)">
       <select onchange="rekapN=+this.value;drawRekap(rekapType,rekapData,'${sortBy}')">
         ${[[4, "4 sesi terakhir"], [8, "8 sesi terakhir"], [0, "Semua sesi"]].map(([v, l]) => `<option value="${v}" ${v === rekapN ? "selected" : ""}>${l}</option>`).join("")}
@@ -880,9 +886,9 @@ function drawRekap(type, data, sortBy = "pct_desc") {
     <p class="rk-note">Klik kotak untuk mengisi, mengubah, atau menghapus absen. ✓ hadir, T terlambat, – tidak tercatat.</p>
     <div class="card table-wrap"><table class="rk-table"><thead><tr><th>Nama</th><th>Kehadiran</th>${shown.map(s => `<th>${short(s.tanggal)}</th>`).join("")}</tr></thead><tbody>
     ${list.map(p => `<tr data-n="${esc(p.nama.toLowerCase())}">
-      <td><b>${esc(p.nama)}</b>${type === "siswa" ? `<small>${esc(kelasName(p.kelas_id))}</small>` : ""}</td>
+      <td><button class="rk-name" onclick="profilRekap('${p.id}')">${esc(p.nama)}</button>${type === "siswa" ? `<small>${esc(kelasName(p.kelas_id))}</small>` : ""}</td>
       <td><b>${p.persentase}%</b><div class="rk-bar"><i class="${p.persentase >= 80 ? "ok" : p.persentase >= 50 ? "mid" : "low"}" style="width:${p.persentase}%"></i></div><small>${p.hadir} hadir, ${p.terlambat} terlambat</small></td>
-      ${shown.map(s => { const k = p.absen[s.id] || "kosong"; return `<td><button class="rk-cell ${k}" title="${ST[k][1]}" aria-label="${esc(p.nama)}, ${short(s.tanggal)}: ${ST[k][1]}" onclick="pilihAbsen('${p.id}','${s.id}')">${ST[k][0]}</button></td>`; }).join("")}
+      ${shown.map(s => { const k = p.absen[s.id] || "kosong"; return `<td data-d="${short(s.tanggal)}"><button class="rk-cell ${k}" title="${ST[k][1]}" aria-label="${esc(p.nama)}, ${short(s.tanggal)}: ${ST[k][1]}" onclick="pilihAbsen('${p.id}','${s.id}')">${ST[k][0]}</button></td>`; }).join("")}
     </tr>`).join("")}</tbody></table></div>`}`;
   const wrap = el.querySelector(".table-wrap");
   if (wrap) wrap.scrollLeft = wrap.scrollWidth;
@@ -1263,6 +1269,8 @@ function openManualMarkModal(type) {
     <h3>${title}</h3>
     <p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;">Buat yang lupa bawa kartu — cari namanya lalu klik "Tandai Hadir".</p>
     <div class="field"><input id="manualMarkSearch" placeholder="Cari nama..." oninput="renderManualMarkList()" autocomplete="off"></div>
+    ${type === "siswa" ? `<div class="field"><select id="manualKelas" onchange="renderManualMarkList()"><option value="">Semua kelas</option>${classesCache.map(c => `<option value="${c.id}">${esc(c.nama)}</option>`).join("")}</select></div>` : ""}
+    <p id="manualCount" class="rk-note"></p>
     <div id="manualMarkList" style="max-height:360px;overflow-y:auto;"></div>
     <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Tutup</button></div>
   `);
@@ -1281,7 +1289,12 @@ async function renderManualMarkList() {
     await refreshStudents();
     const att = (await api(`/api/sessions/${act.id}/attendance`)).attendance;
     const markedIds = new Set(att.map(a => a.student_id));
-    const list = studentsCache.filter(s => s.nama.toLowerCase().includes(q)).sort((a, b) => a.nama.localeCompare(b.nama));
+    const kelas = document.getElementById("manualKelas")?.value || "";
+    const diKelas = studentsCache.filter(s => !kelas || s.kelas_id === kelas);
+    const masuk = new Map(att.map(a => [a.student_id, a.status]));
+    const hitung = st => diKelas.filter(s => masuk.get(s.id) === st).length;
+    document.getElementById("manualCount").textContent = `${hitung("hadir")} dari ${diKelas.length} hadir, ${hitung("terlambat")} terlambat`;
+    const list = diKelas.filter(s => s.nama.toLowerCase().includes(q)).sort((a, b) => a.nama.localeCompare(b.nama));
     container.innerHTML = list.length === 0
       ? `<p style="font-size:13px;color:var(--ink-soft);padding:16px 0;text-align:center;">Tidak ditemukan.</p>`
       : list.map(s => {
@@ -1329,3 +1342,87 @@ applyBranding();
 document.getElementById("loginPass").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
 document.getElementById("loginUser").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
 tryAutoLogin();
+/* ================= WHATSAPP & EXTRA REKAP ================= */
+function bukaWa(no, teks) { window.open(`https://wa.me/${no || ""}?text=${encodeURIComponent(teks)}`, "_blank"); }
+function kirimRekapWa(salin) {
+  const s = rekapData.sessions[rekapData.sessions.length - 1];
+  if (!s) return showToast("Belum ada sesi.", "err");
+  const hadir = rekapData.rekap.filter(p => p.absen[s.id] === "hadir").map(p => p.nama);
+  const teks = (`*Rekap ${rekapType === "siswa" ? "SMB Naga Putta" : "Pengurus"}*\n${fmtDate(s.tanggal)}\nHadir ${hadir.length}/${rekapData.rekap.length}\n\n${hadir.map((n, i) => `${i + 1}. ${n}`).join("\n")}`);
+  if (!salin) return bukaWa("", teks);
+  navigator.clipboard.writeText(teks).then(() => showToast("Ringkasan disalin."), () => showToast("Gagal menyalin.", "err"));
+}
+function profilRekap(id) {
+  const p = rekapData.rekap.find(x => x.id === id), ss = [...rekapData.sessions].reverse();
+  let streak = 0;
+  for (const s of ss) { if (p.absen[s.id] !== "hadir") break; streak++; }
+  const last = ss.find(s => p.absen[s.id]);
+  openModal(`<h3>${esc(p.nama)}</h3><p>${p.persentase}% kehadiran<br>${p.hadir} hadir, ${p.terlambat} terlambat<br>Hadir beruntun: <b>${streak} sesi</b><br>Terakhir datang: <b>${last ? fmtDate(last.tanggal) : "belum pernah"}</b></p>
+    <div class="rk-riwayat">${ss.map(s => `<div><span>${fmtDate(s.tanggal)}</span><b>${ST[p.absen[s.id] || "kosong"][1]}</b></div>`).join("")}</div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Tutup</button></div>`);
+}
+
+let waData = [], waJarang = new Set(), waFilter = "semua", waCari = "";
+async function renderWa() {
+  await refreshStudents();
+  const r = await api("/api/rekap"), tiga = r.sessions.slice(-3);
+  waData = [...studentsCache].sort((a, b) => a.nama.localeCompare(b.nama));
+  waJarang = new Set(tiga.length === 3 ? r.rekap.filter(p => tiga.every(s => !p.absen[s.id])).map(p => p.id) : []);
+  drawWa();
+}
+const WA_F = { semua: ["Semua", () => true], masuk: ["Sudah di grup", s => s.grup_wa], belum: ["Belum di grup", s => !s.grup_wa], kosong: ["Tanpa nomor", s => !s.no_hp], sapa: ["Perlu disapa", s => waJarang.has(s.id)] };
+function drawWa() {
+  document.getElementById("waWrap").innerHTML = `
+    <div class="rk-tools">${Object.entries(WA_F).map(([k, [l, f]]) => `<button class="btn btn-sm ${k === waFilter ? "btn-primary" : "btn-outline"}" onclick="waFilter='${k}';drawWa()">${l} (${waData.filter(f).length})</button>`).join("")}</div>
+    <div class="rk-tools"><input placeholder="Cari nama..." value="${esc(waCari)}" oninput="waCari=this.value;drawWaList()"></div>
+    <div class="card" id="waList"></div>
+    <div class="card wa-box"><b>Link undangan grup</b>
+      <input id="waLink" placeholder="https://chat.whatsapp.com/..." onchange="try{localStorage.setItem('waLink',this.value)}catch(e){}">
+      <b>Cocokkan anggota grup</b><p class="rk-note">Tempel daftar nomor anggota grup, nanti yang cocok otomatis ditandai sudah masuk.</p>
+      <textarea id="waPaste" rows="3" placeholder="+62 812-3456-7890, +62 857-..."></textarea>
+      <button class="btn btn-sm btn-primary" onclick="cocokkanWa()">Cocokkan</button></div>`;
+  try { document.getElementById("waLink").value = localStorage.getItem("waLink") || ""; } catch (e) {}
+  drawWaList();
+}
+function drawWaList() {
+  const list = waData.filter(WA_F[waFilter][1]).filter(s => s.nama.toLowerCase().includes(waCari.toLowerCase()));
+  document.getElementById("waList").innerHTML = list.map(s => `<div class="wa-row">
+      <b>${esc(s.nama)}</b>
+      <input inputmode="tel" placeholder="08..." value="${esc(s.no_hp || "")}" onchange="simpanWa('${s.id}',this.value,null)">
+      <label><input type="checkbox" ${s.grup_wa ? "checked" : ""} onchange="simpanWa('${s.id}',null,this.checked)"> di grup</label>
+      <button class="btn btn-sm btn-outline" ${s.no_hp ? "" : "disabled"} onclick="chatWa('${s.id}')">Chat WA</button>
+    </div>`).join("") || `<p class="rk-note">Tidak ada data.</p>`;
+}
+async function simpanWa(id, noHp, grup, diam) {
+  const s = waData.find(x => x.id === id);
+  try {
+    await api(`/api/students/${id}/wa`, "PUT", { noHp: noHp ?? s.no_hp, grup: grup ?? !!s.grup_wa });
+    if (!diam) { await renderWa(); showToast("Tersimpan."); }
+  } catch (e) { showToast(e.message, "err"); }
+}
+function chatWa(id) {
+  const s = waData.find(x => x.id === id), link = document.getElementById("waLink").value;
+  const teks = waJarang.has(id) ? `Halo ${s.nama}, udah beberapa minggu nggak ketemu di SMB Naga Putta. Minggu ini datang ya!`
+    : !s.grup_wa && link ? `Halo ${s.nama}, yuk gabung grup SMB Naga Putta: ${link}` : `Halo ${s.nama}, `;
+  bukaWa(s.no_hp, teks);
+}
+async function cocokkanWa() {
+  const norm = t => t.replace(/\D/g, "").replace(/^0/, "62");
+  const nomor = new Set((document.getElementById("waPaste").value.match(/\+?\d[\d\s-]{8,}\d/g) || []).map(norm));
+  const cocok = waData.filter(s => s.no_hp && nomor.has(s.no_hp));
+  for (const s of cocok) await simpanWa(s.id, null, true, true);
+  await renderWa(); showToast(`${cocok.length} nomor cocok dari ${nomor.size}.`);
+}
+
+async function renderHariIni() {
+  let box = document.getElementById("hariIni");
+  if (!box) { box = document.createElement("div"); box.id = "hariIni"; document.getElementById("statGrid").before(box); }
+  const r = await api("/api/rekap"), aktif = r.sessions.find(s => s.status === "aktif"), tiga = r.sessions.slice(-3);
+  const hadir = aktif ? r.rekap.filter(p => p.absen[aktif.id] === "hadir").length : 0;
+  const sapa = tiga.length === 3 ? r.rekap.filter(p => tiga.every(s => !p.absen[s.id])) : [];
+  box.innerHTML = `<div class="card hero">
+      <div><span>${aktif ? "Sesi hari ini sedang dibuka" : "Belum ada sesi aktif"}</span><b>${aktif ? `${hadir} dari ${r.rekap.length} hadir` : "Buka sesi dulu, yuk"}</b></div>
+      <button class="btn hero-btn" onclick="goTo('${aktif ? "scan" : "sesi"}')">${aktif ? "Scan absen" : "Buka sesi"}</button>
+    </div>
+    ${sapa.length ? `<div class="card hero-sapa"><b>Perlu disapa (kosong 3 sesi)</b><p>${sapa.map(p => esc(p.nama)).join(", ")}</p><button class="btn btn-sm btn-outline" onclick="waFilter='sapa';goTo('wa')">Sapa lewat WA</button></div>` : ""}`;
+}
